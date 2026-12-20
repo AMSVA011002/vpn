@@ -31,6 +31,7 @@ data class TunnelState(
     val downlinkTotal: Long = 0L,
     val error: String = "",
     val logs: List<String> = emptyList(),
+    val insecure: Boolean = false,
 )
 
 /**
@@ -54,6 +55,19 @@ object Tunnel {
     private var server: CommandServer? = null
     private var client: CommandClient? = null
     private val logs = CopyOnWriteArrayList<String>()
+
+    // Profile of the session that is running (or was last started) and whether the last
+    // start used an insecure TLS override.
+    @Volatile
+    private var currentProfile: VlessProfile? = null
+
+    @Volatile
+    private var sessionInsecure = false
+
+    // One automatic retry with `tls.insecure = true` when the server's certificate does not
+    // cover the SNI from the link. Reset for every user-initiated start.
+    private val autoRetryUsed = AtomicBoolean(false)
+    private val autoRetryPending = AtomicBoolean(false)
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -88,6 +102,10 @@ object Tunnel {
         if (!busy.compareAndSet(false, true)) return
         worker.execute {
             try {
+                autoRetryPending.set(false)
+                val knownInsecure = appContext?.let { ProfileStore.isInsecureUri(it, profile.uri) } == true
+                autoRetryUsed.set(knownInsecure)
+                sessionInsecure = knownInsecure
                 startBlocking(profile)
             } catch (e: Throwable) {
                 fail(e.message ?: e.javaClass.simpleName)
@@ -116,6 +134,7 @@ object Tunnel {
                 stopBlocking()
                 update { it.copy(error = "VPN was disconnected by the system") }
             } finally {
+                autoRetryPending.set(false)
                 busy.set(false)
             }
         }
@@ -138,6 +157,8 @@ object Tunnel {
 
     private fun startBlocking(profile: VlessProfile) {
         val context = appContext ?: throw IllegalStateException("Application not initialized")
+        currentProfile = profile
+        autoRetryPending.set(false)
         if (state.status == TunnelStatus.RUNNING || state.status == TunnelStatus.STARTING) {
             stopBlocking()
         }
@@ -152,6 +173,7 @@ object Tunnel {
                 uplinkTotal = 0,
                 downlinkTotal = 0,
                 logs = emptyList(),
+                insecure = sessionInsecure,
             )
         }
 
@@ -159,8 +181,8 @@ object Tunnel {
         Networks.init(context)
         BoxVpnService.ensureRunning(context)
 
-        val config = SingBoxConfig.build(profile, context.packageName)
-        appendLog("Config built: ${profile.name} (${profile.summary})")
+        val config = SingBoxConfig.build(profile, context.packageName, sessionInsecure)
+        appendLog("Config built: ${profile.name} (${profile.summary})${if (sessionInsecure) " [untrusted certificate allowed]" else ""}")
         Core.checkConfig(config)?.let { err ->
             fail("Config rejected by core: $err")
             return
@@ -275,7 +297,10 @@ object Tunnel {
                         val entry = messageList.next() ?: continue
                         val line = entry.message.orEmpty().trim()
                         if (line.isEmpty()) continue
-                        if (entry.level <= 3) appendLog(line)
+                        if (entry.level <= 3) {
+                            appendLog(line)
+                            if (isCertMismatch(line)) scheduleInsecureRetry()
+                        }
                     }
                 } catch (_: Exception) {
                 }
@@ -309,6 +334,41 @@ object Tunnel {
             client = c
         } catch (e: Exception) {
             appendLog("Status stream unavailable: ${e.message}")
+        }
+    }
+
+    /** True for the TLS hostname-verification failure sing-box logs per failed dial. */
+    private fun isCertMismatch(line: String): Boolean =
+        line.contains("certificate is valid for") ||
+            line.contains("failed to verify certificate") ||
+            line.contains("x509: certificate")
+
+    /**
+     * The server's certificate does not cover the link's SNI (e.g. `sni=tiktok.us` while the
+     * server serves a certificate for its own hostname). Verification can never pass with that
+     * SNI, so retry the same profile once with `tls.insecure = true`.
+     */
+    private fun scheduleInsecureRetry() {
+        if (autoRetryUsed.get() || sessionInsecure) return
+        if (!autoRetryPending.compareAndSet(false, true)) return
+        val profile = currentProfile ?: return
+        appendLog("Certificate does not match SNI \"${profile.sni.ifEmpty { profile.host }}\"; retrying with certificate check disabled.")
+        worker.execute {
+            try {
+                if (!busy.compareAndSet(false, true)) return@execute
+                try {
+                    autoRetryUsed.set(true)
+                    sessionInsecure = true
+                    appContext?.let { ProfileStore.saveInsecureUri(it, profile.uri) }
+                    startBlocking(profile)
+                } catch (e: Throwable) {
+                    fail(e.message ?: e.javaClass.simpleName)
+                } finally {
+                    busy.set(false)
+                }
+            } finally {
+                autoRetryPending.set(false)
+            }
         }
     }
 

@@ -44,7 +44,17 @@ object SingBoxConfig {
         Doh("remote-dns-3", "9.9.9.9", "dns.quad9.net", "/dns-query"),
     )
 
-    fun build(profile: VlessProfile, selfPackage: String = "com.boxvpn.tv"): String = buildString {
+    /**
+     * @param allowInsecure force `tls.insecure = true` even when the link did not ask for it.
+     *   Used when the server's certificate does not match the SNI from the link (a spoofed SNI
+     *   for DPI evasion, e.g. `sni=tiktok.us` on a server that serves a cert for its own host),
+     *   which normal certificate verification can never accept.
+     */
+    fun build(
+        profile: VlessProfile,
+        selfPackage: String = "com.boxvpn.tv",
+        allowInsecure: Boolean = false,
+    ): String = buildString {
         append("{\n")
         append("  \"log\": {\"level\": \"warn\", \"timestamp\": true},\n")
         // Android's system trust store works, but the bundled Mozilla store is what Foxify/sing-box
@@ -57,7 +67,7 @@ object SingBoxConfig {
         append(inboundSection(selfPackage))
         append(",\n")
         append("  \"outbounds\": ")
-        append(outboundSection(profile))
+        append(outboundSection(profile, allowInsecure))
         append(",\n")
         append("  \"route\": ")
         append(routeSection(profile))
@@ -142,7 +152,7 @@ object SingBoxConfig {
             append("}")
         } + "]"
 
-    private fun outboundSection(profile: VlessProfile): String {
+    private fun outboundSection(profile: VlessProfile, allowInsecure: Boolean): String {
         val e = ArrayList<String>()
         e += "\"type\": \"vless\""
         e += "\"tag\": ${jsonString(PROXY_TAG)}"
@@ -161,7 +171,7 @@ object SingBoxConfig {
             "tls" -> e += "\"tls\": {" + buildString {
                 append("\"enabled\": true, ")
                 append("\"server_name\": ${jsonString(profile.sni.ifEmpty { profile.wsHost.ifEmpty { profile.host } })}, ")
-                append("\"insecure\": ${profile.insecure}, ")
+                append("\"insecure\": ${profile.insecure || allowInsecure}, ")
                 if (profile.alpn.isNotEmpty()) append("\"alpn\": ${jsonArray(profile.alpn)}, ")
                 append("\"utls\": {\"enabled\": true, \"fingerprint\": ${jsonString(profile.fingerprint)}}")
             } + "}"

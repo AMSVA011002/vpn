@@ -13,6 +13,10 @@ the APK ships both `armeabi-v7a` and `arm64-v8a` native libraries.
   another app / adb) and press **Connect**.
 - VLESS with TLS / uTLS (Chrome fingerprint) / Reality, and `ws`, `grpc`, `http`, `httpupgrade`
   or plain TCP transport — your URI's `sni`, `host`, `path` are used as given.
+- Spoofed-SNI links (e.g. `sni=tiktok.us` on a server whose certificate is issued for its own
+  hostname) are handled: if TLS fails with a hostname/certificate mismatch, the app retries the
+  same profile once with `tls.insecure = true`, keeping the link's SNI — and remembers that for
+  the saved link. `allowInsecure=1` / `insecure=1` in the link does the same directly.
 - DNS is hijacked into the tunnel and answered over DoH (Cloudflare 1.1.1.1 / Google 8.8.8.8 /
   Quad9) through the proxy; the proxy server's own hostname is resolved by Android's real resolver.
 - IPv6 is routed into the tunnel and rejected (no leaks), LAN ranges stay local.

@@ -25,6 +25,7 @@ import android.widget.Toast
 object ProfileStore {
     private const val PREFS = "boxvpn_prefs"
     private const val KEY_URI = "vless_uri"
+    private const val KEY_INSECURE_URI = "vless_insecure_uri"
 
     fun loadUri(context: Context): String =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_URI, "").orEmpty()
@@ -32,6 +33,17 @@ object ProfileStore {
     fun saveUri(context: Context, uri: String) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_URI, uri).apply()
     }
+
+    /**
+     * Remembers that [uri] only connects when the certificate check is relaxed (the link's SNI
+     * is not covered by the server's certificate), so later connects skip the failing attempt.
+     */
+    fun saveInsecureUri(context: Context, uri: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_INSECURE_URI, uri).apply()
+    }
+
+    fun isInsecureUri(context: Context, uri: String): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_INSECURE_URI, "") == uri
 }
 
 class BoxVpnApp : Application() {
@@ -278,7 +290,13 @@ class MainActivity : Activity() {
         }
         try {
             val profile = VlessUri.parse(text)
-            infoText.text = "✓ ${profile.name} · ${profile.summary}"
+            val sniNote = if (profile.security == "tls" && profile.sni.isNotEmpty() && !profile.sni.equals(profile.host, ignoreCase = true)) {
+                "\nNote: SNI is ${profile.sni} but the server is ${profile.host}. If its certificate is issued for ${profile.host} (not ${profile.sni}), certificate verification is relaxed automatically."
+            } else {
+                ""
+            }
+            val insecureNote = if (ProfileStore.isInsecureUri(this, text)) "\nCertificate check relaxed for this link." else ""
+            infoText.text = "✓ ${profile.name} · ${profile.summary}$sniNote$insecureNote"
             infoText.setTextColor(TEAL)
             if (currentStatus == TunnelStatus.STOPPED) connectButton.isEnabled = true
         } catch (e: Exception) {
@@ -354,6 +372,7 @@ class MainActivity : Activity() {
                 append(state.profileName)
             }
         }
+        statusText.append(if (state.insecure) "  (certificate check off)" else "")
 
         if (state.status == TunnelStatus.RUNNING) {
             statsText.visibility = View.VISIBLE
