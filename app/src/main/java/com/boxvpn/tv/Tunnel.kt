@@ -121,6 +121,14 @@ object Tunnel {
         }
     }
 
+    /** Used by always-on VPN: connects using the saved VLESS link, if there is one. */
+    fun startSaved(context: Context) {
+        val uri = ProfileStore.loadUri(context)
+        if (uri.isBlank()) return
+        val profile = runCatching { VlessUri.parse(uri) }.getOrNull() ?: return
+        start(profile)
+    }
+
     fun clearLogs() {
         logs.clear()
         update { it.copy(logs = emptyList()) }
