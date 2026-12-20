@@ -7,6 +7,7 @@ permissions:
   contents: write
 jobs:
   probe:
+    if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,29 +15,25 @@ jobs:
         run: |
           set +e
           {
-            echo "date: $(date -u)"
-            uname -a
-            echo "--- java"; java -version 2>&1; echo JAVA_HOME=$JAVA_HOME; ls /usr/lib/jvm 2>&1
-            echo "--- sdk"; echo ANDROID_HOME=$ANDROID_HOME; echo ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT
-            ls $ANDROID_HOME 2>&1
-            echo "platforms:"; ls $ANDROID_HOME/platforms 2>&1
-            echo "build-tools:"; ls $ANDROID_HOME/build-tools 2>&1
-            echo "cmdline-tools:"; ls $ANDROID_HOME/cmdline-tools 2>&1
-            echo "--- tools"; which gradle sdkmanager adb aapt2 apksigner zipalign 2>&1
-            gradle --version 2>&1 | head -12
-            echo "--- sing-box release check"
-            curl -sS -o /dev/null -w "singbox release %{http_code}\n" -L --max-time 20 https://github.com/SagerNet/sing-box/releases/latest
-            curl -sS --max-time 20 https://api.github.com/repos/SagerNet/sing-box/releases/latest | grep -E '"tag_name"|browser_download_url.*linux-amd64' | head -5
-            echo "--- libbox url check"
-            curl -sS -o /dev/null -w "zion libbox %{http_code} %{size_download}\n" -L --max-time 30 -r 0-1000 https://raw.githubusercontent.com/3k8d/Zion-Android/HEAD/app/libs/libbox.aar
-          } > ci-runner-info.txt 2>&1
-          cat ci-runner-info.txt
-          mkdir -p ci
-          mv ci-runner-info.txt ci/runner-info.txt
+            echo "--- maven google"
+            curl -sS --max-time 20 https://dl.google.com/dl/android/maven2/com/android/tools/build/gradle/maven-metadata.xml | grep -oE '<version>[^<]+</version>' | tail -25
+            echo "--- maven central"
+            curl -sS -o /dev/null -w "central %{http_code}\n" --max-time 20 https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/maven-metadata.xml
+            echo "--- gradle plugin portal"
+            curl -sS -o /dev/null -w "portal %{http_code}\n" --max-time 20 https://plugins.gradle.org/m2/
+            echo "--- raw github libbox head"
+            curl -sS -o /dev/null -w "raw libbox %{http_code}\n" -I --max-time 20 https://raw.githubusercontent.com/3k8d/Zion-Android/6c126d672edbdaf43915948f364cfd025cd04db2/app/libs/libbox.aar
+            echo "--- ndk / toolchain"
+            ls /usr/local/lib/android/sdk/ndk 2>&1
+            echo "--- local.properties needs"
+            echo "gradle: $(gradle --version | grep Gradle)"
+          } > /tmp/info.txt 2>&1
+          cat /tmp/info.txt
+          mkdir -p ci && cp /tmp/info.txt ci/runner-info.txt
       - name: commit back
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add ci/runner-info.txt
-          git commit -m "ci: runner info" || true
+          git commit -m "ci: runner info [skip ci]" || true
           git push
