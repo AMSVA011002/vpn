@@ -1,75 +1,39 @@
-date: Sun Dec 20 02:11:49 UTC 2026
-Linux runnervmee2he 7.0.0-1024-azure #25-Ubuntu SMP PREEMPT Wed Dec  2 14:21:04 UTC 2026 x86_64 GNU/Linux
---- java
-openjdk version "25.0.5.1" 2026-11-17 LTS
-OpenJDK Runtime Environment Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS)
-OpenJDK 64-Bit Server VM Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS, mixed mode, sharing)
-JAVA_HOME=/usr/lib/jvm/temurin-25-jdk-amd64
-temurin-11-jdk-amd64
-temurin-17-jdk-amd64
-temurin-21-jdk-amd64
-temurin-25-jdk-amd64
---- sdk
-ANDROID_HOME=/usr/local/lib/android/sdk
-ANDROID_SDK_ROOT=/usr/local/lib/android/sdk
-build-tools
-cmake
-cmdline-tools
-extras
-licenses
-ndk
-packages-list.txt
-platform-tools
-platforms
-platforms:
-android-34
-android-34-ext10
-android-34-ext11
-android-34-ext12
-android-34-ext8
-android-35
-android-35-ext14
-android-35-ext15
-android-36
-android-36-ext18
-android-36-ext19
-android-36.1
-android-37.0
-android-37.1
-android-37.2
-android-37.2-beta1
-android-37.2-beta2
-android-37.2-beta3
-android-37.2-ext25
-android-38.0-beta1
-build-tools:
-34.0.0
-35.0.0
-35.0.1
-36.0.0
-36.1.0
-37.0.0
-cmdline-tools:
-latest
---- tools
-/usr/bin/gradle
-
-Welcome to Gradle 9.9.4!
-
-Here are the highlights of this release:
- - Performance improvements for Kotlin DSL compilation
- - Test filtering for non-method JUnit Platform tests
- - Wrapper settings preserved on upgrade
- - Predefined groups in the Problems API
-
-For more details see https://docs.gradle.org/9.9.4/release-notes.html
-
-
---- sing-box release check
-singbox release 200
-  "tag_name": "v1.14.10",
-      "browser_download_url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.10/sing-box-1.14.10-linux-amd64-glibc.tar.gz"
-      "browser_download_url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.10/sing-box-1.14.10-linux-amd64-musl.tar.gz"
-      "browser_download_url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.10/sing-box-1.14.10-linux-amd64.tar.gz"
---- libbox url check
-zion libbox 206 1001
+--- maven google
+<version>9.5.0-alpha03</version>
+<version>9.5.0-alpha04</version>
+<version>9.5.0-alpha05</version>
+<version>9.5.0-alpha06</version>
+<version>9.5.0-alpha07</version>
+<version>9.5.0-alpha08</version>
+<version>9.5.0-alpha09</version>
+<version>9.5.0-alpha10</version>
+<version>9.5.0-rc01</version>
+<version>9.5.0-rc02</version>
+<version>9.5.0</version>
+<version>9.5.1</version>
+<version>9.5.2</version>
+<version>9.5.3</version>
+<version>9.6.0-alpha01</version>
+<version>9.6.0-alpha02</version>
+<version>9.6.0-alpha03</version>
+<version>9.6.0-alpha04</version>
+<version>9.6.0-alpha05</version>
+<version>9.6.0-alpha06</version>
+<version>9.6.0-alpha07</version>
+<version>9.6.0-alpha08</version>
+<version>9.6.0-alpha09</version>
+<version>9.6.0-rc01</version>
+<version>9.7.0-alpha01</version>
+--- maven central
+central 200
+--- gradle plugin portal
+portal 200
+--- raw github libbox head
+raw libbox 200
+--- ndk / toolchain
+27.3.13750724
+29.0.14206865
+30.0.16248370
+--- local.properties needs
+gradle: Welcome to Gradle 9.9.4!
+Gradle 9.9.4
