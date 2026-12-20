@@ -1,0 +1,56 @@
+name: build
+
+on:
+  push:
+    paths-ignore:
+      - 'ci/**'
+      - 'dist/**'
+      - 'README.md'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select JDK 17
+        run: |
+          for d in /usr/lib/jvm/temurin-17-jdk-amd64 /usr/lib/jvm/java-17-openjdk-amd64; do
+            if [ -x "$d/bin/javac" ]; then
+              echo "JAVA_HOME=$d" >> "$GITHUB_ENV"
+              echo "Using $d"
+              break
+            fi
+          done
+          echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
+
+      - name: Build debug APKs (per ABI)
+        run: |
+          set -e
+          if command -v gradle >/dev/null 2>&1; then
+            GRADLE="gradle"
+          else
+            chmod +x gradlew
+            GRADLE="./gradlew"
+          fi
+          $GRADLE --version
+          $GRADLE --no-daemon assembleDebug
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p dist
+          find app/build/outputs/apk/debug -name '*.apk' -print -exec cp {} dist/ \;
+          ls -la dist
+
+      - name: Commit APKs back to the repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f dist/*.apk
+          git commit -m "ci: build debug apk [skip ci]" || true
+          git push
