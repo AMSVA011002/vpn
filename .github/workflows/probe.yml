@@ -1,0 +1,9 @@
+name: probe
+on:
+  push:
+    branches: [ 'arena/fb755962-vpn' ]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: uname -a && java -version 2>&1 && echo "ANDROID_HOME=$ANDROID_HOME" && ls $ANDROID_HOME 2>/dev/null; ls $ANDROID_HOME/platforms $ANDROID_HOME/build-tools 2>/dev/null; which gradle sdkmanager adb
