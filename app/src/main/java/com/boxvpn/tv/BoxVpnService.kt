@@ -38,6 +38,10 @@ class BoxVpnService : VpnService() {
         }
         // Must happen within a few seconds of startForegroundService().
         startForegroundCompat(buildNotification("Starting…"))
+        if (intent?.action == VpnService.SERVICE_INTERFACE) {
+            // Started by the system because of "Always-on VPN": connect the saved profile.
+            Tunnel.startSaved(this)
+        }
         synchronized(readyWaiters) {
             readyWaiters.forEach { it.countDown() }
             readyWaiters.clear()

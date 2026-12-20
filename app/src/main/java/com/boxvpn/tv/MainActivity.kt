@@ -63,6 +63,14 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android 13+: without this the foreground-service notification stays hidden
+        // (the VPN itself still works).
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            val perm = "android.permission.POST_NOTIFICATIONS"
+            if (checkSelfPermission(perm) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(perm), 1002)
+            }
+        }
         handleIntent(intent)
         buildUi()
         uriInput.setText(ProfileStore.loadUri(this))
