@@ -10,6 +10,9 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import io.nekohasekai.libbox.InterfaceUpdateListener
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.CopyOnWriteArraySet
 
 /**
@@ -78,35 +81,6 @@ object Networks {
         }
     }
 
-    /**
-     * Networks the VPN should declare as its underlying networks: the tracked non-VPN network
-     * first (the one the core's sockets are bound to), then any other connected non-VPN network
-     * (e.g. Wi-Fi + Ethernet on a TV box). Without this, Android treats the VPN as having no
-     * internet capability and apps like YouTube refuse to load.
-     */
-    fun underlyingNetworksForVpn(): List<Network> {
-        val result = ArrayList<Network>()
-        underlying?.let { result += it }
-        val active = activeNetwork
-        if (active != null && active !in result) result += active
-        for (n in allNetworks()) {
-            if (n in result) continue
-            val caps = capabilities(n) ?: continue
-            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
-            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
-            result += n
-        }
-        return result
-    }
-
-    /** The system's current default network, unless it is the VPN itself. */
-    private val activeNetwork: Network?
-        get() = try {
-            cm?.activeNetwork?.takeIf { capabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true }
-        } catch (_: Throwable) {
-            null
-        }
-
     fun linkProperties(network: Network? = underlying): LinkProperties? =
         network?.let { cm?.getLinkProperties(it) }
 
@@ -125,12 +99,65 @@ object Networks {
         listeners -= listener
     }
 
+    /** Short human-readable description of a network, for the in-app log. */
+    fun describe(network: Network?): String {
+        if (network == null) return "none"
+        val lp = linkProperties(network)
+        val caps = capabilities(network)
+        val transport = when {
+            caps == null -> "unknown"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile data"
+            else -> "other"
+        }
+        val name = lp?.interfaceName ?: "?"
+        val v4 = lp?.linkAddresses?.mapNotNull { it.address.hostAddress?.substringBefore('%') }?.filter { !it.contains(':') }?.firstOrNull()
+        val validated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        return "$transport $name${if (v4 != null) " ($v4)" else ""}${if (validated) "" else ", not validated"}"
+    }
+
+    /**
+     * Resolves [host] and opens a TCP connection to [host]:[port] on the real (non-VPN) network.
+     * Returns the resolved addresses and the connect time, or throws with a user-readable message
+     * explaining whether DNS or the TCP path failed.
+     */
+    fun probeReachable(network: Network, host: String, port: Int, timeoutMs: Int = 6000): Pair<List<InetAddress>, Long> {
+        val t0 = System.nanoTime()
+        val addresses: List<InetAddress> = try {
+            network.getAllByName(host).toList()
+        } catch (e: Exception) {
+            throw IllegalStateException(
+                "Cannot resolve $host on the TV's network (${describe(network)}). The Wi-Fi/hotspot has no working internet — check Settings > Network.",
+            )
+        }
+        if (addresses.isEmpty()) {
+            throw IllegalStateException("$host resolved to no addresses on the TV's network.")
+        }
+        var lastError: Exception? = null
+        for (addr in addresses) {
+            val socket = Socket()
+            try {
+                network.bindSocket(socket)
+                socket.connect(InetSocketAddress(addr, port), timeoutMs)
+                return addresses to ((System.nanoTime() - t0) / 1_000_000)
+            } catch (e: Exception) {
+                lastError = e
+            } finally {
+                try {
+                    socket.close()
+                } catch (_: Exception) {
+                }
+            }
+        }
+        val reason = lastError?.message ?: lastError?.javaClass?.simpleName ?: "connection failed"
+        throw IllegalStateException(
+            "Cannot reach $host:$port from the TV's network (${describe(network)}): $reason. The Wi-Fi/hotspot has no working internet path.",
+        )
+    }
+
     private fun notifyListeners() {
         for (l in listeners) push(l)
-        try {
-            BoxVpnService.instance?.refreshUnderlyingNetworks()
-        } catch (_: Throwable) {
-        }
     }
 
     private fun push(listener: InterfaceUpdateListener) {

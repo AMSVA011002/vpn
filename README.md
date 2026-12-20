@@ -22,8 +22,12 @@ the APK ships both `armeabi-v7a` and `arm64-v8a` native libraries.
 - All apps use the tunnel's DNS: the LAN exclusion list has the tunnel's own subnet
   (`172.19.0.0/30`) cut out, so Android never routes DNS queries to `172.19.0.2` outside the VPN
   (that broke every app using the system resolver while browsers with DoH kept working).
-- QUIC (UDP 443) is rejected so apps fall back to TCP immediately, and the VPN declares the real
-  underlying network(s) so Android marks it validated (YouTube / Play Services need that).
+- QUIC (UDP 443) is rejected so apps fall back to TCP immediately.
+- Preflight check: before the tunnel starts, the app resolves and TCP-connects to the VLESS server
+  on the TV's own network. If the Wi-Fi/hotspot has no internet (Android shows "No internet"),
+  it says so plainly instead of showing a green "Connected" with no traffic.
+- After 12 s with no traffic, the log reports the real network, whether Android validated it, and
+  whether the server is reachable from it.
 - Android "Private DNS: Automatic" probes are answered (only DoT to the tunnel's own DNS address
   is refused, so the resolver falls back to plain DNS into the tunnel); a user-set Private DNS
   hostname is proxied normally.

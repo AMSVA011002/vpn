@@ -179,6 +179,15 @@ object Tunnel {
 
         Core.setup(context)
         Networks.init(context)
+
+        // Preflight: the TV's own network must be able to resolve and reach the proxy server.
+        // If it cannot, the tunnel would come up and show "Connected" while no traffic can ever
+        // flow (the classic "Wi-Fi says No internet" hotspot case) — say so plainly instead.
+        NetworkPreflight.check(context, profile)?.let { problem ->
+            fail(problem)
+            return
+        }
+
         BoxVpnService.ensureRunning(context)
 
         val config = SingBoxConfig.build(profile, context.packageName, sessionInsecure)
@@ -222,10 +231,62 @@ object Tunnel {
         BoxVpnService.instance?.updateNotification("Connected · ${profile.name}")
         attachStatusClient()
         appendLog("Tunnel is up. Traffic is routed through ${profile.displayHost}.")
+        startTrafficWatchdog(profile)
+    }
+
+    /** Cancels the idle-traffic watchdog when the tunnel stops or restarts. */
+    private var watchdog: java.util.concurrent.ScheduledFuture<*>? = null
+
+    private fun stopTrafficWatchdog() {
+        try {
+            watchdog?.cancel(false)
+        } catch (_: Exception) {
+        }
+        watchdog = null
+    }
+
+    /**
+     * After 12 s with (almost) no traffic, appends a diagnostic line: which real network the
+     * tunnel is riding on, whether Android marks it validated, and whether the server is
+     * reachable from it. Purely informational; never stops the tunnel.
+     */
+    private fun startTrafficWatchdog(profile: VlessProfile) {
+        stopTrafficWatchdog()
+        try {
+            watchdog = watchdogExecutor.schedule(
+                {
+                    if (state.status != TunnelStatus.RUNNING) return@schedule
+                    if (state.uplinkTotal + state.downlinkTotal >= 2048) return@schedule
+                    val ctx = appContext ?: return@schedule
+                    val net = Networks.underlying
+                    appendLog("No traffic after 12 s. Real network: ${Networks.describe(net)}.")
+                    if (net != null) {
+                        val caps = Networks.capabilities(net)
+                        if (caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == false) {
+                            appendLog("Android has NOT validated this network (\"No internet\" on the hotspot). Apps will not send traffic until the TV's Wi-Fi has working internet.")
+                        }
+                        try {
+                            val (addrs, ms) = Networks.probeReachable(net, profile.host, profile.port)
+                            appendLog("Server reachable from the TV's network: ${addrs.joinToString { it.hostAddress ?: "?" }} in ${ms} ms.")
+                        } catch (e: Exception) {
+                            appendLog("Server NOT reachable from the TV's network: ${e.message}")
+                        }
+                    }
+                },
+                12,
+                java.util.concurrent.TimeUnit.SECONDS,
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    private val watchdogExecutor = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "boxvpn-watchdog").apply { isDaemon = true }
     }
 
     private fun stopBlocking() {
         if (state.status == TunnelStatus.STOPPED && server == null) return
+        stopTrafficWatchdog()
         update { it.copy(status = TunnelStatus.STOPPING) }
         detachStatusClient()
         try {
@@ -245,6 +306,7 @@ object Tunnel {
     }
 
     private fun fail(message: String) {
+        stopTrafficWatchdog()
         appendLog("ERROR: $message")
         detachStatusClient()
         try {

@@ -146,7 +146,7 @@ class MainActivity : Activity() {
             setTypeface(typeface, Typeface.BOLD)
         })
         root.addView(TextView(this).apply {
-            text = "VLESS proxy for Android TV · sing-box core ${Core.version()}"
+            text = "VLESS proxy for Android TV · app ${BuildConfig.VERSION_NAME} · sing-box core ${Core.version()}"
             setTextColor(MUTED)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         })
