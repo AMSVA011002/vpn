@@ -1,23 +1,42 @@
 name: probe
-on: [workflow_dispatch, push]
+on:
+  push:
+    paths: [ '.github/workflows/probe.yml' ]
+  workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: info
+      - uses: actions/checkout@v4
+      - name: collect
         run: |
           set +e
           {
+            echo "date: $(date -u)"
             uname -a
-            java -version 2>&1
-            echo "ANDROID_HOME=$ANDROID_HOME"
-            echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
-            ls -la $ANDROID_HOME 2>&1 | head -30
-            echo "--- platforms"; ls $ANDROID_HOME/platforms 2>&1
-            echo "--- build-tools"; ls $ANDROID_HOME/build-tools 2>&1
-            echo "--- which"; which java gradle adb sdkmanager
-            echo "--- env"; env | grep -i -E 'android|java|gradle' | sort
-          } > info.txt 2>&1
-          cat info.txt
-          { echo '```'; head -c 60000 info.txt; echo; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
-          exit 0
+            echo "--- java"; java -version 2>&1; echo JAVA_HOME=$JAVA_HOME; ls /usr/lib/jvm 2>&1
+            echo "--- sdk"; echo ANDROID_HOME=$ANDROID_HOME; echo ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT
+            ls $ANDROID_HOME 2>&1
+            echo "platforms:"; ls $ANDROID_HOME/platforms 2>&1
+            echo "build-tools:"; ls $ANDROID_HOME/build-tools 2>&1
+            echo "cmdline-tools:"; ls $ANDROID_HOME/cmdline-tools 2>&1
+            echo "--- tools"; which gradle sdkmanager adb aapt2 apksigner zipalign 2>&1
+            gradle --version 2>&1 | head -12
+            echo "--- sing-box release check"
+            curl -sS -o /dev/null -w "singbox release %{http_code}\n" -L --max-time 20 https://github.com/SagerNet/sing-box/releases/latest
+            curl -sS --max-time 20 https://api.github.com/repos/SagerNet/sing-box/releases/latest | grep -E '"tag_name"|browser_download_url.*linux-amd64' | head -5
+            echo "--- libbox url check"
+            curl -sS -o /dev/null -w "zion libbox %{http_code} %{size_download}\n" -L --max-time 30 -r 0-1000 https://raw.githubusercontent.com/3k8d/Zion-Android/HEAD/app/libs/libbox.aar
+          } > ci-runner-info.txt 2>&1
+          cat ci-runner-info.txt
+          mkdir -p ci
+          mv ci-runner-info.txt ci/runner-info.txt
+      - name: commit back
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ci/runner-info.txt
+          git commit -m "ci: runner info" || true
+          git push
