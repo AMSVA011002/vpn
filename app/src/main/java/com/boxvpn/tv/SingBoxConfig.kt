@@ -28,6 +28,13 @@ object SingBoxConfig {
 
     private val IPV4_RE = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
 
+    // The tun's own addresses. `route_exclude_address` is handed to Android as
+    // VpnService.Builder.excludeRoute(), so NO excluded range may contain these — otherwise
+    // the OS sends DNS queries to the tun's DNS address outside the VPN where nothing answers,
+    // which breaks every app that uses the system resolver (browsers with DoH still work).
+    private const val TUN_V4_NETWORK = "172.19.0.0/30"
+    private const val TUN_V6_NETWORK = "fdfe:dcba:9876::/126"
+
     const val LOCAL_DNS_TAG = "local-dns"
     const val REMOTE_DNS_TAG = "remote-dns"
     const val PROXY_TAG = "proxy-out"
@@ -95,6 +102,70 @@ object SingBoxConfig {
 
     private fun isIpLiteral(host: String): Boolean = host.contains(':') || IPV4_RE.matches(host)
 
+    // ---------------------------------------------------------------- cidr helpers
+
+    private fun ipv4ToLong(ip: String): Long {
+        var v = 0L
+        for (part in ip.split('.')) v = (v shl 8) or part.toLong()
+        return v
+    }
+
+    private fun longToIpv4(v: Long): String =
+        "${(v shr 24) and 0xFF}.${(v shr 16) and 0xFF}.${(v shr 8) and 0xFF}.${v and 0xFF}"
+
+    /** IPv4 CIDR as an inclusive [start, end] pair. */
+    private fun cidrRange(cidr: String): Pair<Long, Long> {
+        val ip = cidr.substringBefore('/')
+        val bits = cidr.substringAfter('/').toInt()
+        val mask = if (bits == 0) 0L else (0xFFFFFFFFL shl (32 - bits)) and 0xFFFFFFFFL
+        val start = ipv4ToLong(ip) and mask
+        val size = 1L shl (32 - bits)
+        return start to (start + size - 1)
+    }
+
+    /** Decomposes an inclusive IPv4 range into the minimal list of CIDRs. */
+    private fun rangeToCidrs(start: Long, end: Long): List<String> {
+        val out = ArrayList<String>()
+        var s = start
+        while (s <= end) {
+            var len = 1L
+            while (len < (1L shl 32)) {
+                val next = len shl 1
+                if (s % next == 0L && s + next - 1 <= end) len = next else break
+            }
+            val bits = 32 - java.lang.Long.numberOfTrailingZeros(len)
+            out += "${longToIpv4(s)}/$bits"
+            s += len
+        }
+        return out
+    }
+
+    /**
+     * [LAN_CIDRS] with the tun's own IPv4 subnet cut out, for `route_exclude_address`.
+     * 172.16.0.0/12 contains the tun (172.19.0.0/30), so it is split around it.
+     */
+    private fun tunRouteExcludes(): List<String> {
+        val reserved = listOf(cidrRange(TUN_V4_NETWORK))
+        val out = ArrayList<String>()
+        for (cidr in LAN_CIDRS) {
+            var ranges = listOf(cidrRange(cidr))
+            for (r in reserved) {
+                val next = ArrayList<Pair<Long, Long>>()
+                for ((a, b) in ranges) {
+                    if (r.second < a || r.first > b) {
+                        next += a to b
+                        continue
+                    }
+                    if (r.first > a) next += a to (r.first - 1)
+                    if (r.second < b) next += (r.second + 1) to b
+                }
+                ranges = next
+            }
+            for ((a, b) in ranges) out += rangeToCidrs(a, b)
+        }
+        return out
+    }
+
     // ---------------------------------------------------------------- sections
 
     private fun dnsSection(): String {
@@ -146,7 +217,7 @@ object SingBoxConfig {
             append("\"strict_route\": true, ")
             // `mixed` = system TCP stack + gvisor UDP: the standard Android choice.
             append("\"stack\": \"mixed\", ")
-            append("\"route_exclude_address\": ${jsonArray(LAN_CIDRS)}, ")
+            append("\"route_exclude_address\": ${jsonArray(tunRouteExcludes())}, ")
             // Keep this app out of its own tunnel.
             append("\"exclude_package\": ${jsonArray(listOf(selfPackage))}")
             append("}")
@@ -204,13 +275,22 @@ object SingBoxConfig {
 
     private fun routeSection(profile: VlessProfile): String {
         val rules = buildList {
+            // Sniff TLS/HTTP/QUIC so connections to IP literals still carry their domain.
+            add("{\"action\": \"sniff\"}")
             // DNS arriving on the tun (to the dns_address) is answered by sing-box.
             add("{\"protocol\": \"dns\", \"action\": \"hijack-dns\"}")
             add("{\"port\": 53, \"action\": \"hijack-dns\"}")
-            // DoT/DoQ from apps is refused so apps fall back to DNS over the tunnel.
-            add("{\"port\": 853, \"action\": \"reject\"}")
+            // Android's "Private DNS: Automatic" probes the VPN's own DNS address over DoT
+            // (port 853). Refuse that one so the resolver falls back to plain DNS to 172.19.0.2,
+            // which the rules above hijack into sing-box. DoT to real resolvers configured as
+            // "Private DNS provider hostname" is left alone and travels through the proxy.
+            add("{\"ip_cidr\": ${jsonArray(listOf(TUN_V4_NETWORK, TUN_V6_NETWORK))}, \"port\": 853, \"action\": \"reject\"}")
             // Private / LAN ranges stay on the local network.
             add("{\"ip_cidr\": ${jsonArray(LAN_CIDRS)}, \"outbound\": ${jsonString(DIRECT_TAG)}}")
+            // QUIC (UDP 443) is refused so apps fall back to HTTPS over TCP right away: VLESS UDP
+            // goes through XUDP over the websocket and many servers relay it poorly or not at all,
+            // which makes YouTube and other QUIC-first apps hang or stay blank.
+            add("{\"network\": \"udp\", \"port\": 443, \"action\": \"reject\"}")
             // An IP-literal VLESS server is dialled directly (no loop).
             if (isIpLiteral(profile.host)) {
                 val cidr = if (profile.host.contains(':')) "${profile.host}/128" else "${profile.host}/32"

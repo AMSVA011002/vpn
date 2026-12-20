@@ -158,10 +158,12 @@ class BoxVpnService : VpnService() {
         tunFd?.close()
         tunFd = pfd
 
-        // Tell the system which real network carries the tunnel's traffic.
+        // Tell the system which real network carries the tunnel's traffic. This is what makes
+        // Android report the VPN as validated with internet access; apps such as YouTube and
+        // Play Services refuse to start requests without those capabilities.
         try {
-            val network = Networks.underlying
-            if (network != null) setUnderlyingNetworks(arrayOf(network))
+            val nets = Networks.underlyingNetworksForVpn()
+            if (nets.isNotEmpty()) setUnderlyingNetworks(nets.toTypedArray())
         } catch (_: Exception) {
         }
         return pfd.fd
@@ -197,6 +199,16 @@ class BoxVpnService : VpnService() {
         }
         stopSelf()
         if (instance === this) instance = null
+    }
+
+    /** Called when the real network changes while the tunnel is up. */
+    fun refreshUnderlyingNetworks() {
+        if (tunFd == null) return
+        try {
+            val nets = Networks.underlyingNetworksForVpn()
+            if (nets.isNotEmpty()) setUnderlyingNetworks(nets.toTypedArray())
+        } catch (_: Exception) {
+        }
     }
 
     override fun onRevoke() {

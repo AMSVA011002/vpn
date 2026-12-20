@@ -78,6 +78,35 @@ object Networks {
         }
     }
 
+    /**
+     * Networks the VPN should declare as its underlying networks: the tracked non-VPN network
+     * first (the one the core's sockets are bound to), then any other connected non-VPN network
+     * (e.g. Wi-Fi + Ethernet on a TV box). Without this, Android treats the VPN as having no
+     * internet capability and apps like YouTube refuse to load.
+     */
+    fun underlyingNetworksForVpn(): List<Network> {
+        val result = ArrayList<Network>()
+        underlying?.let { result += it }
+        val active = activeNetwork
+        if (active != null && active !in result) result += active
+        for (n in allNetworks()) {
+            if (n in result) continue
+            val caps = capabilities(n) ?: continue
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+            if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+            result += n
+        }
+        return result
+    }
+
+    /** The system's current default network, unless it is the VPN itself. */
+    private val activeNetwork: Network?
+        get() = try {
+            cm?.activeNetwork?.takeIf { capabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) != true }
+        } catch (_: Throwable) {
+            null
+        }
+
     fun linkProperties(network: Network? = underlying): LinkProperties? =
         network?.let { cm?.getLinkProperties(it) }
 
@@ -98,6 +127,10 @@ object Networks {
 
     private fun notifyListeners() {
         for (l in listeners) push(l)
+        try {
+            BoxVpnService.instance?.refreshUnderlyingNetworks()
+        } catch (_: Throwable) {
+        }
     }
 
     private fun push(listener: InterfaceUpdateListener) {

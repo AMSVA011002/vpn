@@ -19,6 +19,14 @@ the APK ships both `armeabi-v7a` and `arm64-v8a` native libraries.
   the saved link. `allowInsecure=1` / `insecure=1` in the link does the same directly.
 - DNS is hijacked into the tunnel and answered over DoH (Cloudflare 1.1.1.1 / Google 8.8.8.8 /
   Quad9) through the proxy; the proxy server's own hostname is resolved by Android's real resolver.
+- All apps use the tunnel's DNS: the LAN exclusion list has the tunnel's own subnet
+  (`172.19.0.0/30`) cut out, so Android never routes DNS queries to `172.19.0.2` outside the VPN
+  (that broke every app using the system resolver while browsers with DoH kept working).
+- QUIC (UDP 443) is rejected so apps fall back to TCP immediately, and the VPN declares the real
+  underlying network(s) so Android marks it validated (YouTube / Play Services need that).
+- Android "Private DNS: Automatic" probes are answered (only DoT to the tunnel's own DNS address
+  is refused, so the resolver falls back to plain DNS into the tunnel); a user-set Private DNS
+  hostname is proxied normally.
 - IPv6 is routed into the tunnel and rejected (no leaks), LAN ranges stay local.
 - Live traffic counter, status, and an in-app log.
 - Single saved profile; permission prompt handled in-app.
